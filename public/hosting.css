@@ -41,3 +41,50 @@ body[data-page=display] .site-header,body[data-page=display] .site-footer,body[d
 /* Activity management keeps destructive and setup actions out of the resume path. */
 .event-create{align-items:flex-start}.event-create>details{flex:1;min-width:0;border:1px solid #c8d9c9;border-radius:14px;padding:14px 18px;background:#fffefa}.event-create summary{cursor:pointer;font-weight:700}.event-create form{margin-top:14px}.workspace-page #event-detail{min-width:0}.event-list-heading{font-size:1rem;margin:0 0 12px}.event-panel h2{overflow-wrap:anywhere;margin:0 0 8px}.event-management,.event-tool-options{margin-top:16px}.event-management summary,.event-tool-options summary,.bridge-advanced summary{cursor:pointer;font-size:.94rem;color:#496254}.event-management .tool-row,.event-tool-options .tool-row,.bridge-advanced .tool-row{margin-top:12px}.event-section-title{font-size:1.3rem;margin-top:28px}.event-tool h3{margin:0 0 8px;font-size:1.15rem}.event-tool{display:flex;flex-direction:column}.event-tool>.tool-row{margin-top:auto}.event-add-tools{border:1px dashed #aabeae;border-radius:16px;padding:18px;margin-top:20px}.event-add-tools>summary{cursor:pointer;font-weight:700}.event-add-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:12px}.event-empty{padding:28px;background:#edf4eb;border-radius:18px}.event-editor form{display:grid;gap:12px}.event-editor .tool-check{align-items:flex-start}.event-editor .display-tool-checks{min-width:0;padding:12px}.event-editor input[type=range]{width:100%}.bridge-save-state{padding:10px 14px;border-left:3px solid #a88536;background:#faf5e8;font-size:.95rem}.bridge-save-state[data-saved=true]{border-color:#47715d;background:#edf5ed}.bridge-advanced{margin-top:16px}.event-bridge>div>.tool-row{flex-wrap:wrap}.event-bridge select{max-width:100%;text-overflow:ellipsis}.event-bridge .tool-row>.tool-field{min-width:0;flex:1 1 240px}.event-bridge .button{white-space:normal;overflow-wrap:anywhere}.event-bridge>div{min-width:0}
 @media(max-width:850px){#event-list .event-list-heading{flex-basis:100%;margin:0}#event-list{flex-wrap:wrap;max-height:190px;overflow:auto}#event-list .event-list-item{max-width:100%;overflow-wrap:anywhere;white-space:normal}.event-create{flex-wrap:wrap}.event-create>details{flex-basis:100%}.event-create form{flex-wrap:wrap}.event-add-grid{grid-template-columns:1fr}.event-panel,.event-tool{padding:16px}.event-editor{max-width:calc(100vw - 24px)}}
+
+/* Event setup and its optional reference material. */
+.six-guide{max-width:960px;margin:0 auto;color:#304c40}
+.six-hero{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(140px,1fr);align-items:center;gap:clamp(16px,4vw,44px);margin:24px 0}
+.six-hero h1{font-size:clamp(1.9rem,4.4vw,3.4rem);line-height:1.2;margin:.4em 0}
+.six-hero img{width:100%;height:auto;border-radius:18px}
+.six-guide section{margin:clamp(28px,5vw,54px) 0}.six-guide h2{font-size:clamp(1.35rem,3vw,2rem);line-height:1.3}
+.six-formats,.six-fields{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.six-formats p,.six-timeline{padding:18px 20px;margin:0;background:#edf3e9;border-radius:14px}
+.six-timeline{list-style:none;background:#fffefa;border:1px solid #d6e0d3}.six-timeline li{display:grid;grid-template-columns:8em 1fr;gap:10px;padding:12px 0}
+.six-timeline li+li{border-top:1px solid #d6e0d3}.six-timeline b{font-variant-numeric:tabular-nums}
+#six-setup{background:#fffefa;border:1px solid #c5d5c5;border-radius:18px;padding:clamp(16px,3vw,30px);scroll-margin-top:1em}
+#six-setup h2{margin-top:0}.six-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+#six-form label{display:grid;gap:6px;min-width:0;font-weight:600}#six-form :is(input,select,textarea){font:inherit;color:inherit;width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #a9bdaa;border-radius:8px;background:white}
+#six-form textarea{resize:vertical}#six-form details{margin:14px 0}#six-form summary{cursor:pointer}#six-form details label{margin-top:8px;font-weight:400}
+.six-estimate{display:block;background:#e6efe2;border-radius:10px;padding:12px;margin:12px 0;font-weight:700}.six-estimate:empty{display:none}
+
+@media(max-width:640px){.six-hero{grid-template-columns:1fr}.six-hero img{display:none}.six-formats,.six-fields{grid-template-columns:1fr}.six-timeline li{grid-template-columns:1fr;gap:3px}.six-guide{overflow-wrap:anywhere}}
+
+.guide-heading { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+.guide-heading h1 { margin:0 0 .4em; }
+.guide-heading img { width:clamp(90px,16vw,160px); height:auto; border-radius:14px; }
+.guide-routes,.guide-index { margin-block:2rem; }
+.guide-routes article { display:grid; grid-template-columns:minmax(11rem,1fr) minmax(14rem,1.4fr) minmax(9rem,.65fr); align-items:baseline; gap:1.2rem; border-top:1px solid #c9d8c9; padding:1.2rem 0; }
+.guide-routes h3,.guide-routes p { margin:0; }
+.guide-routes p { line-height:1.65; }
+.guide-routes a,.guide-heading a,.guide-index a { color:#365b47; text-underline-offset:.18em; }
+.guide-index details,.six-reference { border-top:1px solid #c9d8c9; }
+.guide-index summary,.six-reference summary,#six-form summary { padding:.8rem 0; cursor:pointer; font-weight:650; }
+.guide-index ul { display:flex; flex-wrap:wrap; gap:.5rem 1.5rem; list-style:none; padding:0; margin:.25rem 0 1rem; }
+.guide-index a { display:inline-block; padding:.35rem 0; }
+.six-next { padding-inline-start:1.6rem; }
+.six-next li { margin-block:1rem; }
+.six-next p { margin:0 0 .4rem; }
+#six-form details { border-top:1px solid #d6e0d3; margin:0; }
+#six-form details[open] { padding-bottom:.7rem; }
+#six-form :is(input,select,textarea) { max-width:100%; }
+#six-form select { max-width:24em; }
+#six-form .six-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#six-error:empty { display:none; }
+#six-form button[type=submit] { margin-top:.75rem; }
+.six-reference > :last-child { margin-bottom:1rem; }
+@media(max-width:700px) {
+  .guide-routes article { grid-template-columns:1fr; gap:.35rem; }
+  .guide-routes article a { width:fit-content; padding:.4rem 0; }
+  #six-form .six-fields { grid-template-columns:1fr; }
+}

@@ -117,6 +117,13 @@ if (domain) {
   if (domain === 'https://wwwne1198.party' && base === '/') {
     if ((await readFile(resolve(dir, 'dist/CNAME'), 'utf8')).trim() !== 'wwwne1198.party') throw Error('CNAME 不一致');
     const home = await readFile(resolve(dir, 'dist/index.html'), 'utf8');
+    const publisher = home.match(/<meta name="google-adsense-account" content="ca-(pub-\d{16})"/)?.[1];
+    const sellers = await readFile(resolve(dir, 'dist/ads.txt'), 'utf8');
+    const direct = sellers.split(/\r?\n/).map(line=>line.split('#')[0].split(',').map(field=>field.trim()));
+    if (!publisher || /<html\b|<!doctype\b/i.test(sellers) ||
+        !direct.some(row=>row.length===4 && row[0]==='google.com' && row[1]===publisher && row[2]==='DIRECT' && row[3]==='f08c47fec0942fa0')) {
+      throw Error('正式站根目錄的 ads.txt 缺少與首頁 AdSense 發布商編號相符的 Google DIRECT 記錄');
+    }
     if (!home.includes('href="/style.css"') || !home.includes('src="/js/site.js"') || /(?:href|src)="\/memory-card-game\//.test(home)) throw Error('自訂網域仍使用舊子路徑');
   }
 } else {

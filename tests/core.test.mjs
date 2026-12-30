@@ -83,7 +83,7 @@ function adFixture(ads) {
   const document = { body: { dataset: { page: 'game' } }, querySelector() { return null; }, querySelectorAll(selector) { return selector === '[data-ad-placement]' ? [host] : []; }, head: { append(node) { appended.push(node); } }, createElement(tag) { return { tag, style: {}, dataset: {}, handlers: {}, addEventListener(name, handler) { this.handlers[name] = handler; } }; } };
   const source = readFileSync(new URL('../public/js/site.js', import.meta.url), 'utf8').replace(/^import[^\n]+\n/gm, '').replaceAll('export function', 'function');
   document.readyState = 'complete'; // This adapter isolates ads; focus controls have browser coverage.
-  const window = {}; runInNewContext(source, { document, window, config: { ads }, t: text => text, initTutorial() {}, initFocusUI() {} }); return { host, appended, window };
+  const window = {}; runInNewContext(source, { document, window, config: { ads }, t: text => text, initTutorial() {}, initFocusUI() {}, initToolNavigation() {}, initToolHelp() {}, initFormFeedback() {} }); return { host, appended, window };
 }
 test('廣告預設關閉及不完整 ID 不建立外部程式請求', () => {
   const off = adFixture({ enabled: false, demo: false }); assert.equal(off.appended.length, 0); assert.equal(off.host.children.length, 0);

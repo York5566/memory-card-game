@@ -1,6 +1,7 @@
 import test from 'node:test';
+import { audienceView } from '../public/js/presentation-core.js';
 import assert from 'node:assert/strict';
-import { activityDefaults,validateActivity,initialScores,updateScore,initialTimer,controlTimer,tickTimer,formatDuration } from '../public/js/activity-core.js';
+import { activityDefaults,validateActivity,initialScores,updateScore,initialTimer,controlTimer,tickTimer,formatDuration,timerStatusKey } from '../public/js/activity-core.js';
 import { HANDOFF_KEY,saveHandoff,takeHandoff,validateHandoff,activityURL } from '../public/js/activity-handoff.js';
 import { activityPage } from '../src/activity-pages.mjs';
 import { toolText } from '../public/js/tools-text.js';
@@ -70,5 +71,25 @@ test('計分板與計時器四語可爬取操作說明，子目錄資產和跨�
  assert.equal((html.match(/<h1>/g)||[]).length,1);assert.ok(html.includes('href="'+localized+'privacy/"'));
  assert.ok(html.includes('src="'+base+'js/activity.js"'));assert.ok(html.includes(toolText(kind==='timer'?'timerExample':'boardExample',lang)));
  if(lang==='en'||lang==='ko')assert.ok(!/[\u3400-\u9fff]/.test(html),kind+lang);
+ }
+});
+
+test('計時狀態區分暫停與下一段待開始，結束和載入進度都有明確提示', () => {
+ const config=clock(true);
+ let state=controlTimer(config,initialTimer(config),'start',1000);
+ assert.equal(timerStatusKey(config,state),'timerRunning');
+ const paused=controlTimer(config,state,'pause',1500);
+ assert.equal(timerStatusKey(config,paused),'timerPausedShort');
+ state=tickTimer(config,state,3000);
+ assert.equal(timerStatusKey(config,state),'timerStageReady');
+ const resumed=controlTimer(config,state,'start',4000);
+ assert.equal(timerStatusKey(config,resumed),'timerRunning');
+ const finished={...state,status:'finished',remaining:0};
+ assert.equal(timerStatusKey(config,finished),'timerDoneShort');
+ for(const lang of ['zh-Hant','en','ja','ko']){
+  const T=(key,...args)=>toolText(key,lang,...args);
+  assert.ok(audienceView(config,state,T).blocks.some(block=>block.value===T('timerStageReady')));
+  assert.ok(audienceView(config,paused,T).blocks.some(block=>block.value===T('timerPausedShort')));
+  assert.ok(audienceView(config,finished,T).blocks.some(block=>block.value===T('timerDoneShort')));
  }
 });

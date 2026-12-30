@@ -1,4 +1,5 @@
 import {MiniError} from './mini-core.js';
+import {draftControls} from './settings-draft.js';
 import {quizMaterials} from './material-bridges.js';
 import {mountParty} from './party-ui.js';
 import { ToolError, csv } from './tools-core.js';
@@ -10,6 +11,7 @@ import { toolBridge } from './tool-bridge.js';
 import { T, el, button, input, label, select, download, imagePicker, readable } from './tool-ui.js';
 const host=document.querySelector('[data-play]'),kind=host.dataset.play,$=key=>document.getElementById('play-'+key),form=$('form'),stage=$('stage');
 let config=playDefaults(kind),draft=structuredClone(config),state=null,bridge=null,leaving=false,audio=null,baseline='';
+let draftUI=null;
 let currentRound=0, matchDrafts=new Map(), matchHistory=[], bingoManualOpen=false;
 function resetHostState(){currentRound=0;matchDrafts.clear();matchHistory=[];}
 function pendingMatchDrafts(){return [...matchDrafts.values()].some(d=>d.sa!==d.original.sa||d.sb!==d.original.sb||d.tie!==d.original.tie);}
@@ -36,9 +38,10 @@ function editors(){const box=$('editors');box.replaceChildren();if(kind==='quiz'
   else{const qs=el('div','quiz-editors');draft.questions.forEach((q,i)=>{const d=el('details','tool-details');d.open=i===0;const contents=el('div');d.append(el('summary','',T('question',i+1)));for(const [key,type,max]of [['prompt','text',300],['answer','text',500],['points','number',1000],['seconds','number',3600]]){const field=input(type,q[key],type==='text'?{maxlength:max}:{min:0,max,step:1,required:''});field.oninput=()=>q[key]=type==='number'?Number(field.value):field.value;contents.append(label(T({points:'questionPoints',seconds:'questionSeconds'}[key]||key),field));}contents.append(imagePicker(q.image,value=>{q.image=value;editors();},fail));const actions=el('div','tool-row');for(const[action,symbol,key,disabled]of [['up','↑','moveUp',i===0],['down','↓','moveDown',i===draft.questions.length-1],['delete','×','remove',draft.questions.length===1]]){const b=button(symbol,()=>{if(action==='delete')draft.questions.splice(i,1);else{const target=i+(action==='up'?-1:1);[draft.questions[i],draft.questions[target]]=[draft.questions[target],draft.questions[i]];}editors();});b.setAttribute('aria-label',T(key)+' '+T('question',i+1));b.disabled=disabled;actions.append(b);}contents.append(actions);d.append(contents);qs.append(d);});const add=button(T('addQuestion'),()=>{draft.questions.push({prompt:'',answer:'',points:5,seconds:30,image:''});editors();const all=$('editors').querySelectorAll('.quiz-editors details');all[all.length-1].open=true;all[all.length-1].querySelector('input')?.focus();});add.disabled=draft.questions.length>=50;box.append(qs,add,control('autoReveal','checkbox'),control('wrongPenalty','number',{min:0,max:1000,step:1,required:''}));}
  }
  const style=el('details','tool-details');style.append(el('summary','',T('style')),control('title','text',{maxlength:80}),label(T('activityBackground'),inputBinding('background','color')),label(T('activityAccent'),inputBinding('accent','color')),label(T('activityScale'),inputBinding('scale','range',{min:70,max:160,step:10})),control('sound','checkbox'));box.append(style);if(kind!=='tournament')box.append(el('p','tool-note',T('imageHint')));
+ draftUI?.sync();
 }
 function inputBinding(key,type,attrs={}){const n=input(type,draft[key],attrs);n.dataset.setting=key;n.oninput=()=>draft[key]=type==='range'?Number(n.value):n.value;return n;}
-function imageEditors(){const target=document.querySelector('#play-item-images > div');if(!target)return;target.replaceChildren();draft.items.forEach((item,i)=>{const row=el('div','play-image-row');row.append(el('strong','',item.label),imagePicker(item.image,value=>{draft.items[i].image=value;imageEditors();},fail));target.append(row);});}
+function imageEditors(){const target=document.querySelector('#play-item-images > div');if(!target)return;target.replaceChildren();draft.items.forEach((item,i)=>{const row=el('div','play-image-row');row.append(el('strong','',item.label),imagePicker(item.image,value=>{draft.items[i].image=value;imageEditors();draftUI?.sync();},fail));target.append(row);});}
 function teamEditors(){const target=document.querySelector('#play-team-details > div');if(!target)return;target.replaceChildren();draft.teams.forEach((team,i)=>{const row=el('div','activity-editor'),color=input('color',team.color),members=el('textarea');members.rows=2;members.maxLength=60000;members.value=team.members.join('\n');color.oninput=()=>team.color=color.value;members.onchange=()=>team.members=members.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);row.append(el('strong','',team.name||T('team',i+1)),label(T('teamColor'),color),label(T('teamMembers'),members));target.append(row);});}
 function apply(){
  if(!form.reportValidity())return false;
@@ -187,7 +190,12 @@ form.onsubmit=e=>{e.preventDefault();if(apply(true))stage.dispatchEvent(new Even
 $('export').onclick=invoke(()=>{const checked=validatePlay(draft,kind);download(JSON.stringify(checked),kind+'-settings.json');feedback(T('saved'));});$('import').onclick=()=>$('file').click();$('file').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;try{if(file.size>PLAY_FILE_LIMIT)throw new ToolError('largeActivity');let raw;try{raw=JSON.parse(await file.text());}catch{throw new ToolError('configError');}const next=validatePlay(raw,kind),nextState=init(next);if(!confirm(T('eventReplace')))return;config=next;draft=structuredClone(next);state=nextState;resetHostState();editors();render();feedback(T('loaded'));}catch(error){fail(error);}};
 try{if(kind!=='bingo'){const payload=takeHandoff(sessionStorage,kind);if(payload){config=validatePlay({...config,title:payload.title,teams:payload.teams},kind);draft=structuredClone(config);}}state=init(config);}catch(e){fail(e);}
 if(kind==='quiz'){const online=el('section','party-panel');host.querySelector('.tool-guide').before(online);mountParty(online,()=>validatePlay(draft,'quiz'));}
-editors();render();baseline=JSON.stringify({config,state});bridge=toolBridge(host,{kind,config:()=>config,progress:()=>{if(kind==='quiz'&&state)state=tickQuiz(config,state,Date.now());return state;},prepare:()=>apply(),load:(c,p)=>{const next=p?validatePlayState(c,p):init(c);config=structuredClone(c);draft=structuredClone(c);state=next;resetHostState();editors();render();},view:()=>audienceView(config,state,T)});
+editors();render();
+draftUI=draftControls({form,stage,apply:$('apply'),isDirty:()=>JSON.stringify(draft)!==JSON.stringify(config),restore:()=>{
+ draft=structuredClone(config);editors();feedback(T('uxDraftRestored'));
+}});
+const draftHint=[...form.querySelectorAll('p.tool-note')].find(n=>n.textContent===T('playDraft'));draftHint?.remove();
+baseline=JSON.stringify({config,state});bridge=toolBridge(host,{kind,config:()=>config,progress:()=>{if(kind==='quiz'&&state)state=tickQuiz(config,state,Date.now());return state;},prepare:()=>apply(),load:(c,p)=>{const next=p?validatePlayState(c,p):init(c);config=structuredClone(c);draft=structuredClone(c);state=next;resetHostState();editors();render();},view:()=>audienceView(config,state,T)});
 if(kind==='quiz')setInterval(()=>{if(state?.clock.status!=='running')return;const previous=state.clock.status;state=tickQuiz(config,state,Date.now());if(previous!==state.clock.status){render();sound();}else{const time=document.getElementById('quiz-clock');if(time)time.textContent=formatDuration(state.clock.remaining);}},200);
 function needsWarning(){if(pendingMatchDrafts())return true;if(JSON.stringify(draft)!==JSON.stringify(config))return true;return !bridge.isSaved()&&JSON.stringify({config,state})!==baseline;}
 function mayLeave(){if(needsWarning()&&!confirm(T('toolUnsaved')))return false;leaving=true;return true;}

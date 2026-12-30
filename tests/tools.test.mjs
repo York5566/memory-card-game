@@ -88,3 +88,13 @@ test('工具站首頁與工具頁結構化資料符合各自內容，不再把�
   if(page==='home')assert.equal(graph[1].mainEntity.itemListElement.length,23);else assert.equal(graph[1].mainEntity.applicationCategory,'UtilitiesApplication');
  }
 });
+
+test('名單錯誤指出實際行號，空白行與同名去重維持既有籤 ID', () => {
+  const roster = '\r\nA | 1\r\n\r\nA | 2\r\nB | 3';
+  assert.deepEqual(entries(roster, {weighted:true}), {
+    items: [{id:'entry-0', name:'A', weight:1}, {id:'entry-2', name:'B', weight:3}],
+    duplicates: 1
+  });
+  assert.throws(() => entries(roster + '\r\n\r\nC | 0', {weighted:true}), error => error.code === 'weightError' && error.line === 7);
+  assert.throws(() => entries('\nA\n\n' + 'x'.repeat(81)), error => error.code === 'nameError' && error.line === 4);
+});

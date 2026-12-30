@@ -109,18 +109,21 @@ test('明確語言參數可覆蓋一般入口偵測，無效參數不影響正�
 });
 
 // Execute the actual menu handler with a small DOM adapter; the game cancels this event while asking for confirmation.
-function menu({ language = 'ja', current = 'en', cancel = false, ...options } = {}) {
+function menu({ language = 'ja', current = 'en', cancel = false, route = 'games/memory/', page = 'game', ...options } = {}) {
   const result = browser({ url: 'https://example.test/en/games/memory/', ...options });
   let handler, closed = false, requested = 0;
-  const link = { lang: language, href: 'https://example.test/' + (language === 'zh-Hant' ? '' : language + '/') + 'games/memory/', addEventListener: (_, fn) => { handler = fn; }, closest: () => ({ removeAttribute: () => { closed = true; } }) };
+  const link = { lang: language, href: 'https://example.test/' + (language === 'zh-Hant' ? '' : language + '/') + route, addEventListener: (_, fn) => { handler = fn; }, closest: () => ({ removeAttribute: () => { closed = true; } }) };
   Object.assign(result.context.document, {
-    documentElement: { lang: current }, body: { dataset: { page: 'game' } },
+    documentElement: { lang: current }, body: { dataset: { page } },
     querySelectorAll: selector => selector === '[data-language-link]' ? [link] : [], querySelector: () => null,
     dispatchEvent(event) { requested++; if (cancel) event.preventDefault(); return !event.defaultPrevented; }
   });
   result.context.CustomEvent = class { constructor(type, options) { this.type = type; this.detail = options.detail; this.defaultPrevented = false; } preventDefault() { this.defaultPrevented = true; } };
   result.context.config = { ads: { demo: false, enabled: false } };
   result.context.t = value => value;
+  result.context.initFormFeedback = () => {};
+  result.context.initToolNavigation = () => {};
+  result.context.initToolHelp = () => {};
   result.context.initTutorial = () => {}; // Guidance is covered separately; this fixture exercises language navigation.
   result.context.document.readyState = 'complete';
   result.context.initFocusUI = () => {}; // Focus controls are exercised in the browser, not this menu adapter.
@@ -143,6 +146,15 @@ test('手動切換獲准時保存偏好，後續一般入口會套用該語言',
   assert.deepEqual(result.navigations, ['https://example.test/ja/games/memory/']);
   assert.equal(browser({ preferred: 'ja' }).redirects[0], result.navigations[0]);
 });
+test('switching language from a tool guide keeps the reader at the instructions', () => {
+  const result = menu({ url: 'https://example.test/en/tools/puzzle/#mini-guide', route: 'tools/puzzle/' });
+  assert.deepEqual(result.navigations, ['https://example.test/ja/tools/puzzle/#mini-guide']);
+});
+test('home language changes retain the search query and category', () => {
+  const result = menu({ page:'home', url:'https://example.test/en/#tools?q=timer&category=present', route:'' });
+  assert.deepEqual(result.navigations, ['https://example.test/ja/#tools?q=timer&category=present']);
+});
+
 test('選取目前語言也能記住偏好，關閉選單並保留當局進度', () => {
   const result = menu({ language: 'en', preferred: 'ja' });
   assert.equal(result.stored.get(key), 'en');

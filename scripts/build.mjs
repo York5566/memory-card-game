@@ -1,3 +1,6 @@
+import {sixPage} from '../src/six-team.mjs';
+import {enhanceGuides} from '../src/quick-start.mjs';
+import {sixCopy} from '../src/six-team-copy.mjs';
 import {suitePage,guidePage} from '../src/suite-pages.mjs';
 import {miniPage,materialsPage,joinPage} from '../src/mini-pages.mjs';
 import {MINI_KINDS} from '../public/js/mini-core.js';
@@ -39,15 +42,17 @@ export async function build({ preview = false } = {}) {
     ...SUITE_KINDS.map(page=>[page,'tools/'+page,toolText(page,'zh-Hant'),toolText(page+'Meta','zh-Hant')]),
     ...[...MINI_KINDS,'materials'].map(page=>[page,'tools/'+page,toolText(page,'zh-Hant'),toolText(page+'Meta','zh-Hant')]),
     ['join','tools/join',toolText('join','zh-Hant'),toolText('partyShare','zh-Hant')],
+    ['sixTeam','guide/six-team-tournament',sixCopy('zh-Hant').title,sixCopy('zh-Hant').meta],
     ['guide','guide',toolText('toolboxGuide','zh-Hant'),toolText('guideMeta','zh-Hant')],
     ['display','display',toolText('display','zh-Hant'),toolText('displayIntro','zh-Hant')],
     ['404', null, '找不到這一頁', '這個網址目前沒有內容，回到首頁繼續玩。'],
   ];
   for (const language of Object.keys(LOCALES)) for (const [page, route, sourceTitle, sourceDescription] of routes) {
-    const title = t(sourceTitle, language), description = t(sourceDescription, language);
+    const title = page==='sixTeam'?sixCopy(language).title:t(sourceTitle, language), description = page==='sixTeam'?sixCopy(language).meta:t(sourceDescription, language);
     const prefix = LOCALES[language].prefix;
     const switcher = `<details class="language-menu"><summary aria-label="${escape(t('語言', language))}"><svg class="language-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>${LOCALES[language].label}</span></summary><nav aria-label="${escape(t('切換語言', language))}">${Object.entries(LOCALES).map(([id, info]) => `<a href="${localeBase(base, id)}${route ? route + '/' : ''}" lang="${id}" hreflang="${id}" data-language-link ${id === language ? 'aria-current="true"' : ''}>${info.label}</a>`).join('')}</nav></details>`;
-    let body = MINI_KINDS.includes(page)?miniPage(page,language,base,localeBase(base,language)):page==='materials'?materialsPage(language,base,localeBase(base,language)):page==='join'?joinPage(language,base):SUITE_KINDS.includes(page)?suitePage(page,language,base,localeBase(base,language)):page==='guide'?guidePage(language,base,localeBase(base,language)):page==='display'?displayPage(language):page==='workspace'?workspacePage(language,base,localeBase(base,language)):['bingo','tournament','quiz'].includes(page)?playPage(page,language,base,localeBase(base,language)):['scoreboard','timer'].includes(page) ? activityPage(page,language,base,localeBase(base,language)) : ['home','picker','groups'].includes(page) ? toolPage(page, language, base, localeBase(base, language)) : await readFile(join(root, `src/pages/${page}.html`), 'utf8');
+    let body = page==='sixTeam'?sixPage(language,base,localeBase(base,language)):MINI_KINDS.includes(page)?miniPage(page,language,base,localeBase(base,language)):page==='materials'?materialsPage(language,base,localeBase(base,language)):page==='join'?joinPage(language,base):SUITE_KINDS.includes(page)?suitePage(page,language,base,localeBase(base,language)):page==='guide'?guidePage(language,base,localeBase(base,language)):page==='display'?displayPage(language):page==='workspace'?workspacePage(language,base,localeBase(base,language)):['bingo','tournament','quiz'].includes(page)?playPage(page,language,base,localeBase(base,language)):['scoreboard','timer'].includes(page) ? activityPage(page,language,base,localeBase(base,language)) : ['home','picker','groups'].includes(page) ? toolPage(page, language, base, localeBase(base, language)) : await readFile(join(root, `src/pages/${page}.html`), 'utf8');
+    body = enhanceGuides(body,page,language);
     body = body.replace('{{TOOLS_PRIVACY}}', `<h2 id="activity-tools">${escape(toolText('privacyTitle', language))}</h2><p>${escape(toolText('privacyBody', language))+'</p><p>'+escape(toolText('activityPrivacy',language))+'</p><p>'+escape(toolText('eventLocal',language))+'</p><p>'+escape(toolText('playPrivacy',language))+'</p><p>'+escape(toolText('suiteLocal',language))+'</p><p>'+escape(toolText('miniLocal',language))+'</p><p>'+escape(toolText('partyPrivacy',language))}</p>`).replace('{{PRIVACY_SCOPE}}', escape(toolText('privacyScope', language)));
     const { documentTitle, meta } = pageMetadata({ page, route, title, description }, config, { base, domain }, language);
     const html = localizeMarkup(template.replace('{{BODY}}', body), language).replace('{{META}}', meta).replace('{{ANALYTICS}}', analyticsMarkup(config, { domain }, page)).replaceAll('{{NAME}}', escape(t(config.name, language)))

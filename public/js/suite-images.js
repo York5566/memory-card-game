@@ -39,8 +39,8 @@ export function images(){
   s.field('format','imgFormat',[['image/webp','WebP'],['image/jpeg','JPEG'],['image/png','PNG']]);s.field('quality','imgQuality','range',{min:10,max:100});s.field('upscale','imgUpscale','checkbox');s.field('background','sBackground','color');visibility();
   s.form.append(el('p','tool-note',T('imgBackup')));
   s.action('imgAll',()=>{const settings=s.get();s.set(settings);records.forEach(r=>{r.settings={...settings};invalidate(r);});output();s.note(T('imgPending'));},false,s.form);
-  processButton=s.action('imgProcess',async()=>{sync();if(!records.length)throw new SuiteError();s.note(T('suiteBusy'));const results=[];for(const r of records)results.push(await result(r));records.forEach((r,i)=>{if(r.outURL){URL.revokeObjectURL(r.outURL);urls.delete(r.outURL);}r.result=results[i];r.outURL=URL.createObjectURL(r.result.blob);urls.add(r.outURL);});output();s.note(T('suiteReady'));s.root.dispatchEvent(new Event('workflow-show-preview'));},true);
-  zip=s.action('suiteZIP',async()=>{sync();if(!records.length||records.some(r=>!r.result))throw new SuiteError('imgPending');await downloadZip(records.map((r,i)=>({name:outputName(r,i),blob:async()=>r.result.blob})),'images.zip');});
+  processButton=s.action('imgProcess',async()=>{sync();if(!records.length)throw new SuiteError();s.note(T('suiteBusy'));const results=[];for(const r of records){s.progress(results.length+1,records.length);results.push(await result(r));}records.forEach((r,i)=>{if(r.outURL){URL.revokeObjectURL(r.outURL);urls.delete(r.outURL);}r.result=results[i];r.outURL=URL.createObjectURL(r.result.blob);urls.add(r.outURL);});output();s.note(T('suiteReady'));s.root.dispatchEvent(new Event('workflow-show-preview'));},true);
+  zip=s.action('suiteZIP',async()=>{sync();if(!records.length||records.some(r=>!r.result))throw new SuiteError('imgPending');await downloadZip(records.map((r,i)=>({name:outputName(r,i),blob:async()=>r.result.blob})),'images.zip',s.progress);});
   output();s.note('');
  });
  s.form.addEventListener('input',e=>{if(!e.target.dataset.suiteField)return;visibility();if(!records[selected])return;try{sync();output();s.note(T('imgPending'));}catch{}});

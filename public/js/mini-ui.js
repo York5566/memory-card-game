@@ -1,6 +1,9 @@
 import {T,el,button,input,label,select,imagePicker,download} from './tool-ui.js';
+import {savedSetupNotice} from './saved-setup.js';
+import {containDialogFocus} from './site-dialog.js';
+import {draftControls} from './settings-draft.js';
 import {MiniError,MINI_LIMIT,validateItems,validatePack,validateMini,defaultsMini} from './mini-core.js';
-import {listMaterials,saveMaterials,deleteMaterials,saveMini,loadMini,deleteMini} from './mini-store.js';
+import {listMaterials,saveMaterials,deleteMaterials,saveMini,hasMini,loadMini,deleteMini} from './mini-store.js';
 export {T,el,button,input,label,select,download,MiniError};
 export const pictureURL=value=>value?.startsWith('data:')?value:(document.body.dataset.base||'/')+'assets/games/'+(value||'scene')+'.svg';
 export function starterItems(kind){
@@ -48,28 +51,79 @@ export function editorItems(host,items,onChange,onError,initial=0,kind='material
   if(focusField)content.querySelector('input')?.focus({preventScroll:true});
  }render();
 }
-export async function chooseMaterials(){const packs=await listMaterials();return new Promise(resolve=>{const d=el('dialog','mini-dialog'),title=el('h2','',T('matUse')),box=el('div','mini-pack-list');d.append(title,box);let result=null;d.append(button(T('close'),()=>d.close()));d.addEventListener('close',()=>{d.remove();resolve(result);},{once:true});for(const pack of packs){const b=button(pack.data.title||T('materials'),()=>{result=pack.data;d.close();});box.append(b);}if(!packs.length)box.append(el('p','',T('matBlank')));document.body.append(d);d.showModal();});}
+export async function chooseMaterials(){
+ const prior=document.activeElement;
+ const packs=(await listMaterials()).sort((a,b)=>b.updated-a.updated);
+ return new Promise(resolve=>{
+  const d=el('dialog','site-dialog material-picker'),top=el('div','site-dialog-top'),body=el('div','site-dialog-body');
+  const title=el('h2','',T('matUse')),close=button('×',()=>d.close());
+  title.id='material-picker-title';d.setAttribute('aria-labelledby',title.id);close.ariaLabel=T('close');top.append(title,close);
+  const box=el('div','material-choices'),empty=el('p','tool-note',T('matBlank')),search=input('search','',{maxlength:100,autocomplete:'off'});
+  empty.setAttribute('role','status');let result=null;
+  if(packs.length>1)body.append(label(T('uxMaterialSearch'),search));
+  for(const pack of packs){
+   const choice=button('',()=>{result=pack.data;d.close();},'material-choice');
+   choice.append(el('strong','',pack.data.title||T('materials')),el('span','',T('uxMaterialCount',pack.data.items.length)));
+   box.append(choice);
+  }
+  function filter(){
+   const q=search.value.trim().normalize('NFKC').toLowerCase();
+   for(const b of box.children)b.hidden=!b.firstChild.textContent.normalize('NFKC').toLowerCase().includes(q);
+   empty.textContent=T(packs.length?'uxMaterialNone':'matBlank');empty.hidden=Boolean(box.querySelector('button:not([hidden])'));
+  }
+  search.oninput=filter;
+  search.onkeydown=e=>{
+   if(e.isComposing||!['Enter','ArrowDown'].includes(e.key))return;
+   const choices=box.querySelectorAll('button:not([hidden])');e.preventDefault();
+   if(e.key==='Enter'&&choices.length===1)choices[0].click();else choices[0]?.focus();
+  };
+  filter();body.append(box,empty);d.append(top,body);containDialogFocus(d);
+  d.addEventListener('close',()=>{d.remove();if(prior?.isConnected)prior.focus({preventScroll:true});resolve(result);},{once:true});
+  (document.fullscreenElement||document.querySelector('.focus-expanded')||document.body).append(d);
+  d.showModal();(search.isConnected?search:box.firstElementChild||close).focus();
+ });
+}
 export function miniShell(kind){
  const root=document.querySelector('[data-mini]'),form=root.querySelector('#mini-fields'),stage=root.querySelector('#mini-content'),status=root.querySelector('#mini-status');let draft=defaultsMini(kind,starterItems(kind)),baseline=JSON.stringify(draft),onStart=()=>{},cleanup=()=>{},busy=false;
+ let applied=structuredClone(draft),draftUI=null;
  const note=(s,error=false)=>{status.textContent=s;status.classList.toggle('is-error',error);};
  const fail=e=>{const text=T(e instanceof MiniError?e.code:'miniInvalid');note(text,true);form.querySelector('.mini-settings-feedback')?.remove();const n=el('p','tool-feedback is-error mini-settings-feedback',text);n.setAttribute('role','alert');form.prepend(n);root.querySelector('#mini-settings').open=true;form.querySelector('[data-mini-materials]').open=true;n.scrollIntoView({block:'nearest'});};
- const run=async fn=>{if(busy)return;busy=true;try{await fn();}catch(e){fail(e);}finally{busy=false;}};
+ const run=async fn=>{if(busy)return;busy=true;try{return await fn();}catch(e){fail(e);}finally{busy=false;}};
  const field=(key,msg,type='number',attrs={},parent=form)=>{const f=Array.isArray(type)?select(type,draft[key]):input(type,draft[key],attrs);if(type==='checkbox')f.checked=draft[key];f.dataset.miniField=key;f.oninput=()=>{draft[key]=f.type==='checkbox'?f.checked:['number','range'].includes(f.type)?Number(f.value):f.value;};parent.append(label(T(msg),f));return f;};
+ async function restoreSaved(){
+  const data=await loadMini(kind);
+  if(!data){savedNotice.dismiss();note(T('suiteMissing'));return false;}
+  await checkImages(data);
+  if(unsaved()&&!confirm(T('miniReplace')))return false;
+  draft=data;baseline=JSON.stringify(data);build();savedNotice.dismiss();note(T('loaded'));
+  const panel=root.querySelector('#mini-settings');
+  if(!panel.closest('dialog[open]'))root.querySelector('#mini-stage').dispatchEvent(new Event('focus-request-settings'));
+  panel.open=true;
+  const first=form.querySelector('input,select,textarea');
+  first?.focus({preventScroll:true});first?.scrollIntoView({block:'nearest'});
+  return true;
+ }
  function build(){form.replaceChildren();const rules=el('div','mini-rule-grid');form.append(rules);const pairs=kind==='puzzle'?[['rows','miniRows',2,8],['cols','miniCols',2,8]]:kind==='sequence'?[['startLength','miniStartLength',1,12],['lives','miniLifeSetting',1,10],['speed','uxSequenceInterval',1,30]]:kind==='reaction'?[['grid','miniGrid',2,8],['penalty','miniPenalty',0,30]]:kind==='reveal'?[['speed','miniSpeed',1,30]]:kind==='differences'?[['penalty','miniPenalty',0,30]]:kind==='charades'?[['skips','miniSkips',0,30],['points','miniPoints',1,100]]:kind==='drawing'?[['points','miniPoints',1,100]]:[];
-  for(const[k,msg,min,max]of [...pairs,['seconds','miniSeconds',0,1800],['rounds','miniRounds',1,30],...(['puzzle','reveal','sequence','differences'].includes(kind)?[['hints','miniHints',0,20]]:[])])field(k,msg,'number',{min,max,step:1},rules);
+  for(const[k,msg,min,max]of [...pairs,['seconds','miniSeconds',0,1800],['rounds','miniRounds',1,30],...(['puzzle','reveal','sequence','differences'].includes(kind)?[['hints','miniHints',0,20]]:[])])field(k,msg,'number',{min,max,step:1,required:''},rules);
   form.append(el('p','tool-note',T('uxMiniApplyHint')));if(kind==='sequence')form.append(el('p','tool-note',T('uxSequenceClockHint')));if(kind==='puzzle'){field('rotate','miniRotate','checkbox',{},rules);field('reference','miniReference','checkbox',{},rules);}
   if(kind==='reaction')field('reactionMode','miniReactionMode',[['numbers',T('miniNumbers')],['target',T('miniTarget')]],{},rules);
   if(kind==='reveal')field('revealStyle','miniRevealStyle',[['tiles',T('miniTiles')],['blur',T('miniBlur')]],{},rules);
   if(kind==='charades'){const f=el('textarea');f.rows=3;f.maxLength=1000;f.value=draft.teams;f.oninput=()=>draft.teams=f.value;rules.append(label(T('miniTeams'),f));}
   const style=el('details','tool-details');style.append(el('summary','',T('miniAppearance')));form.append(style);field('title','sTitle','text',{maxlength:120},style);field('accent','sColor','color',{},style);field('background','sBackground','color',{},style);field('sound','sound','checkbox',{},style);
-  const materials=el('details','tool-details');materials.dataset.miniMaterials='';materials.append(el('summary','',T('miniContent')),el('p','tool-note',T('uxGameMaterialHint')));form.append(materials);const row=el('div','tool-row'),editor=el('div');materials.append(row,editor);row.append(button(T('matUse'),()=>run(async()=>{const pack=await chooseMaterials();if(pack&&confirm(T('miniReplace'))){draft.items=pack.items;build();note(T('matImported'));}})),button(T('matSave'),()=>run(async()=>{await saveMaterials({version:1,type:'game-materials',title:draft.title||T(kind),items:validateItems(draft.items)});note(T('matSaved'));})));editorItems(editor,draft.items,()=>{},fail,0,kind);
+  const materials=el('details','tool-details');materials.dataset.miniMaterials='';materials.append(el('summary','',T('miniContent')),el('p','tool-note',T('uxGameMaterialHint')));form.append(materials);const row=el('div','tool-row'),editor=el('div');materials.append(row,editor);row.append(button(T('matUse'),()=>run(async()=>{const pack=await chooseMaterials();if(pack&&confirm(T('miniReplace'))){draft.items=pack.items;build();note(T('matImported'));}})),button(T('matSave'),()=>run(async()=>{await saveMaterials({version:1,type:'game-materials',title:draft.title||T(kind),items:validateItems(draft.items)});note(T('matSaved'));})));editorItems(editor,draft.items,()=>draftUI?.sync(),fail,0,kind);
   const files=el('details','tool-details'),buttons=el('div','tool-row');files.append(el('summary','',T('miniFile')),buttons,el('p','tool-note',T('miniLocal')));form.append(files);const upload=input('file','',{accept:'.json,application/json'});upload.hidden=true;files.append(upload);upload.onchange=()=>run(async()=>{const f=upload.files[0];upload.value='';if(!f)return;const data=await readMiniFile(f,kind);if(confirm(T('miniReplace'))){draft=data;build();note(T('loaded'));}});
-  const acts=[['miniSave',async()=>{await saveMini(validateMini(draft));baseline=JSON.stringify(draft);note(T('suiteSaved'));}],['miniLoad',async()=>{const data=await loadMini(kind);if(!data){note(T('suiteMissing'));return;}await checkImages(data);if(confirm(T('miniReplace'))){draft=data;baseline=JSON.stringify(data);build();note(T('loaded'));}}],['miniDelete',async()=>{if(confirm(T('miniReplace'))){await deleteMini(kind);note(T('suiteDeleted'));}}],['exportConfig',()=>{download(JSON.stringify(validateMini(draft)),kind+'-game.json');baseline=JSON.stringify(draft);note(T('saved'));}],['importConfig',()=>upload.click()]];
+  const acts=[['miniSave',async()=>{await saveMini(validateMini(draft));baseline=JSON.stringify(draft);savedNotice.dismiss();note(T('suiteSaved'));}],['miniLoad',restoreSaved],['miniDelete',async()=>{if(confirm(T('miniReplace'))){await deleteMini(kind);savedNotice.dismiss();note(T('suiteDeleted'));}}],['exportConfig',()=>{download(JSON.stringify(validateMini(draft)),kind+'-game.json');baseline=JSON.stringify(draft);note(T('saved'));}],['importConfig',()=>upload.click()]];
   for(const[k,fn]of acts)buttons.append(button(T(k),()=>run(fn)));
+  draftUI?.sync();
  }
- const start=({restart=false}={})=>run(async()=>{const invalid=[...form.querySelectorAll('input,textarea,select')].find(n=>!n.checkValidity());if(invalid){let d=invalid.closest('details');while(d){d.open=true;d=d.parentElement?.closest('details');}invalid.focus();invalid.reportValidity();return;}form.querySelector('.mini-settings-feedback')?.remove();const c=validateMini(draft);await checkImages(c);if(await onStart(c,{restart})===false)return;root.querySelector('#mini-settings').open=false;root.querySelector('#mini-stage').dispatchEvent(new Event('focus-settings-applied'));});root.querySelector('#mini-direct').onclick=()=>start({restart:true});root.querySelector('#mini-start').onclick=()=>start();root.querySelector('#mini-settings').addEventListener('toggle',()=>{if(root.querySelector('#mini-settings').open)root.querySelector('#mini-stage').dispatchEvent(new Event('focus-menu-opening'));});root.querySelector('#mini-customize').onclick=()=>{root.querySelector('#mini-stage').dispatchEvent(new Event('focus-menu-opening'));root.querySelector('#mini-settings').open=true;root.querySelector('#mini-settings').scrollIntoView({behavior:'smooth',block:'start'});};
+ const start=({restart=false}={})=>run(async()=>{const invalid=[...form.querySelectorAll('input,textarea,select')].find(n=>!n.validity.valid);if(invalid){let d=invalid.closest('details');while(d){d.open=true;d=d.parentElement?.closest('details');}invalid.focus();invalid.reportValidity();return;}form.querySelector('.mini-settings-feedback')?.remove();const c=validateMini(draft);await checkImages(c);if(await onStart(c,{restart})===false)return;draft=structuredClone(c);applied=structuredClone(c);build();root.querySelector('#mini-settings').open=false;root.querySelector('#mini-stage').dispatchEvent(new Event('focus-settings-applied'));});root.querySelector('#mini-direct').onclick=()=>start({restart:true});root.querySelector('#mini-start').onclick=()=>start();root.querySelector('#mini-settings').addEventListener('toggle',()=>{if(root.querySelector('#mini-settings').open)root.querySelector('#mini-stage').dispatchEvent(new Event('focus-menu-opening'));});root.querySelector('#mini-customize').onclick=()=>{root.querySelector('#mini-stage').dispatchEvent(new Event('focus-menu-opening'));root.querySelector('#mini-settings').open=true;root.querySelector('#mini-settings').scrollIntoView({behavior:'smooth',block:'start'});};
 
  let leaving=false;const unsaved=()=>baseline!==JSON.stringify(draft);window.addEventListener('beforeunload',e=>{if(!leaving&&unsaved()){e.preventDefault();e.returnValue='';}});document.addEventListener('languagechange-request',e=>{if(unsaved()&&!confirm(T('miniUnsaved')))e.preventDefault();else leaving=true;});document.addEventListener('click',e=>{const a=e.target.closest('a[href]');if(!a||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||a.hasAttribute('download')||a.target==='_blank'||a.hasAttribute('data-language-link'))return;const u=new URL(a.href,location.href);if(!/^https?:$/.test(u.protocol)||u.pathname===location.pathname&&u.search===location.search)return;if(unsaved()&&!confirm(T('miniUnsaved')))e.preventDefault();else leaving=true;});
  window.addEventListener('pagehide',()=>cleanup());
- build();const ready=button(T('miniDirect'),start,'button primary mini-ready-start');stage.append(ready);return {kind,root,stage,note,fail,run,get config(){return validateMini(draft);},replaceItems(items){draft.items=validateItems(items);build();},onStart(fn){onStart=fn;},onCleanup(fn){cleanup=fn;},start};
+ build();
+ draftUI=draftControls({form,stage:root.querySelector('#mini-stage'),apply:root.querySelector('#mini-start'),isDirty:()=>JSON.stringify(draft)!==JSON.stringify(applied),restore:()=>{
+  draft=structuredClone(applied);build();note(T('uxDraftRestored'));
+ }});
+ const savedNotice=savedSetupNotice(root,{mini:true,read:()=>hasMini(kind),load:()=>run(restoreSaved)});
+ const ready=button(T('miniDirect'),start,'button primary mini-ready-start');stage.append(ready);return {kind,root,stage,note,fail,run,get config(){return validateMini(draft);},replaceItems(items){draft.items=validateItems(items);build();},onStart(fn){onStart=fn;},onCleanup(fn){cleanup=fn;},start};
 }

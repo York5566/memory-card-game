@@ -6,5 +6,6 @@ export const listMaterials=async()=> (await transaction('readonly',s=>s.getAll()
 export async function saveMaterials(pack,id){const data=validatePack(pack),all=await listMaterials();if(!id&&all.length>=20||all.filter(r=>r.id!==id).reduce((n,r)=>n+JSON.stringify(r.data).length,0)+JSON.stringify(data).length>30*1024*1024)throw new MiniError('miniTooLarge');const record={id:id||'pack:'+crypto.randomUUID(),data,updated:Date.now()};await transaction('readwrite',s=>s.put(record));return record;}
 export const deleteMaterials=id=>transaction('readwrite',s=>s.delete(id));
 export const saveMini=async config=>transaction('readwrite',s=>s.put({id:'game:'+config.kind,data:validateMini(config)}));
+export const hasMini=async kind=>Boolean(await transaction('readonly',s=>s.getKey('game:'+kind)));
 export const loadMini=async kind=>{const r=await transaction('readonly',s=>s.get('game:'+kind));return r?validateMini(r.data,kind):null;};
 export const deleteMini=kind=>deleteMaterials('game:'+kind);

@@ -1,7 +1,13 @@
 // Browser-local activity tools. No network or game state dependencies.
 export const LIMIT = 500;
 export const MAX_FILE_BYTES = 256000;
-export class ToolError extends Error { constructor(code) { super(code); this.code = code; } }
+export class ToolError extends Error {
+  constructor(code, line) {
+    super(code);
+    this.code = code;
+    if (line !== undefined) this.line = line;
+  }
+}
 export function randomInt(max) {
   if (!Number.isSafeInteger(max) || max < 1 || max > 0x100000000) throw new ToolError('invalid');
   const limit = Math.floor(0x100000000 / max) * max, bytes = new Uint32Array(1);
@@ -15,16 +21,16 @@ export function shuffle(items, rand = randomInt) {
 }
 export function entries(text, { weighted = false, dedupe = true } = {}) {
   if (typeof text !== 'string' || text.length > 60000) throw new ToolError('limit');
-  const rows = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  const rows = text.split(/\r?\n/).map((value, index) => ({value:value.trim(), line:index+1})).filter(row => row.value);
   if (rows.length > LIMIT) throw new ToolError('limit');
   const seen = new Set(); let duplicates = 0;
   const items = [];
-  for (const [i, row] of rows.entries()) {
+  for (const [i, {value:row, line}] of rows.entries()) {
     const parts = weighted ? row.split('|') : [row];
-    if (parts.length > 2) throw new ToolError('weightError');
+    if (parts.length > 2) throw new ToolError('weightError', line);
     const name = parts[0].trim(), weight = parts.length === 2 ? Number(parts[1].trim()) : 1;
-    if (!name || name.length > 80) throw new ToolError('nameError');
-    if (!Number.isInteger(weight) || weight < 1 || weight > 1000) throw new ToolError('weightError');
+    if (!name || name.length > 80) throw new ToolError('nameError', line);
+    if (!Number.isInteger(weight) || weight < 1 || weight > 1000) throw new ToolError('weightError', line);
     if (dedupe && seen.has(name)) { duplicates++; continue; }
     seen.add(name); items.push({ id: `entry-${i}`, name, weight });
   }
@@ -46,10 +52,14 @@ export function teamCount(total, mode, value) {
   if (!Number.isInteger(value) || value < 1 || value > 50) throw new ToolError('groupValue');
   return mode === 'size' ? Math.ceil(total / value) : value;
 }
+export function groupPlan(total, mode, value) {
+  if (total < 2) throw new ToolError('twoPeople');
+  const count = teamCount(total, mode, value);
+  if (count < 1 || count > 50 || count > total) throw new ToolError('groupCount');
+  return { count, smallest: Math.floor(total / count), largest: Math.ceil(total / count) };
+}
 export function group(items, { mode = 'count', value = 2, fixed = {} } = {}, rand = randomInt) {
-  if (items.length < 2) throw new ToolError('twoPeople');
-  const count = teamCount(items.length, mode, value);
-  if (count < 1 || count > 50 || count > items.length) throw new ToolError('groupCount');
+  const { count } = groupPlan(items.length, mode, value);
   const teams = Array.from({ length: count }, () => []), free = [];
   for (const item of items) {
     const target = fixed[item.id];

@@ -43,11 +43,16 @@ function install(stage, fullSelector, settingsSelector, headingSelector) {
   gear.ariaLabel = T('focusSettings'); gear.title = T('focusSettings');
   full.classList.add('focus-fullscreen');
   menu.append(more,keys);
+  if (document.querySelector('.tool-guide[id],.game-help') && kind!=='pk' && kind!=='party') {
+    const help = button(T('how'),()=>{});
+    help.dataset.toolHelp=''; help.dataset.focusSecondary='';
+    menu.append(help);
+  }
   keys.hidden=!profile.keys;
   if (!profile.editor && (settings || kind==='memory' || kind==='pk')) menu.append(gear);
   if(profile.fullscreen)menu.append(full);else full.remove();
   heading.append(menu);
-  let wrapper = null, marker = null, dialog = null, focusedBefore = null, expanded = false, changedInert = [], oldOverflow = '', frame = 0;
+  let wrapper = null, marker = null, dialog = null, focusedBefore = null, expanded = false, changedInert = [], settingsInert = false, oldOverflow = '', frame = 0;
   if (settings && settings.id !== 'mini-settings' && !profile.editor) {
     wrapper = el('details','focus-settings-wrap');
     wrapper.open = profile.settingsOpen;
@@ -84,7 +89,10 @@ function install(stage, fullSelector, settingsSelector, headingSelector) {
   function closeDialog() {
     if (!dialog) return;
     const closing = dialog; dialog=null;
-    if (marker) { marker.replaceWith(settings); marker=null; }
+    if (marker) {
+      marker.replaceWith(settings); marker=null;
+      if (settingsInert) { settings.inert=expanded; settingsInert=false; }
+    }
     closing.close(); closing.remove();
     focusedBefore?.focus({preventScroll:true});
   }
@@ -103,6 +111,9 @@ function install(stage, fullSelector, settingsSelector, headingSelector) {
     if (!settings) { document.querySelector(kind==='memory'?'#settings-open':'#pk-settings')?.click(); return; }
     if (stage.classList.contains('is-fullscreen')) {
       const d=baseDialog(T('focusSettings')); marker=document.createComment('settings position');settings.before(marker);
+      // Fallback fullscreen makes siblings inert; allow the moved settings inside this modal.
+      settingsInert=changedInert.includes(settings);
+      if (settingsInert) settings.inert=false;
       d.append(settings,button(T('focusBack'),closeDialog,'button primary focus-dialog-back'));
       if (settings.tagName==='DETAILS') settings.open=true;
       d.showModal();
@@ -177,7 +188,7 @@ function install(stage, fullSelector, settingsSelector, headingSelector) {
     if(kind==='pk')return action==='primary'?['#pk-ready','#pk-again','#pk-join'].map(s=>stage.querySelector(s)).find(usable):null;
     if(action==='primary'){
       if(kind==='picker')return candidate('#tool-run:not(:disabled),#tool-draw-remaining');
-      if(kind==='groups')return stage.querySelector('#tool-run');
+      if(kind==='groups')return candidate('#tool-run') || settings?.querySelector('#tool-go-stage');
       if(kind!=='party'&&owner?.dataset.mini){
         const again=candidate('.mini-result .button');if(again)return again;
         if(!stage.querySelector('.mini-board'))return candidate('.mini-ready-start')||document.querySelector('#mini-direct');
@@ -211,11 +222,11 @@ function install(stage, fullSelector, settingsSelector, headingSelector) {
   }
   function refresh() {
     markTeam();
-    for(const selector of ['.tool-session-note','.wheel-note','.tool-history','.score-members','#tool-result-actions','#tool-reset','#activity-reset','.activity-stage>.tool-result-actions','.timer-timeline','.pk-color-key','.pk-how','.pk-steps']){
+    for(const selector of ['.tool-session-note','.wheel-note','.tool-history','#tool-result-actions','#tool-reset','#activity-reset','.activity-stage>.tool-result-actions','.timer-timeline','.pk-color-key','.pk-how','.pk-steps']){
       stage.querySelectorAll(selector).forEach(n=>n.dataset.focusSecondary='');
     }
-    stage.querySelectorAll('#tool-summary,.tool-pin-note').forEach(n=>n.dataset.focusDetail='');
-    if(kind==='groups')stage.querySelectorAll('#tool-result-actions').forEach(n=>{delete n.dataset.focusSecondary;n.dataset.focusDetail='';});
+    stage.querySelectorAll('#tool-summary,.score-members').forEach(n=>n.dataset.focusDetail='');
+    if(kind==='groups'||kind==='picker')stage.querySelectorAll('#tool-result-actions,.tool-history').forEach(n=>{delete n.dataset.focusSecondary;n.dataset.focusDetail='';});
     if(kind==='timer'){
       stage.querySelectorAll('.tool-result-actions').forEach(n=>delete n.dataset.focusSecondary);
       const reset=stage.querySelector('#activity-reset');if(reset){delete reset.dataset.focusSecondary;reset.dataset.focusDetail='';}
@@ -246,7 +257,8 @@ function install(stage, fullSelector, settingsSelector, headingSelector) {
     const sequence=kind==='sequence'&&stage.querySelector('.mini-pattern');
     if(sequence)sequence.style.setProperty('--mini-cols',Math.min(stage.clientWidth<600&&sequence.children.length<=8?2:4,sequence.children.length));
     if(!stage.classList.contains('is-fullscreen')){stage.style.removeProperty('--focus-board-width');stage.style.removeProperty('--focus-canvas-width');return;}
-    const available=stage.clientHeight-heading.offsetHeight-32;
+    const pending=stage.querySelector('.settings-pending-notice');
+    const available=stage.clientHeight-heading.offsetHeight-32-(visible(pending)?pending.offsetHeight+24:0);
     const board=stage.querySelector('.mini-board'), area=stage.querySelector('.mini-play-area');
     if(board&&area){
       const status=stage.querySelector('#mini-status'),summary=stage.querySelector('.mini-summary'),controls=stage.querySelector('.mini-controls'),cue=stage.querySelector('.mini-task-cue');
@@ -273,7 +285,7 @@ function install(stage, fullSelector, settingsSelector, headingSelector) {
   stage.addEventListener('focus-settings-applied',()=>{closeDialog();if(wrapper)wrapper.open=false;if(!profile.editor){stage.scrollIntoView({block:'start',behavior:'instant'});stage.focus({preventScroll:true});}});
   stage.addEventListener('focus-request-settings',showSettings);
   stage.addEventListener('keydown',e=>{
-    if(e.key==='Tab'&&expanded&&!dialog){const nodes=[...stage.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex="0"]')].filter(usable);const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&(document.activeElement===first||document.activeElement===stage)){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}
+    if(e.key==='Tab'&&expanded&&!dialog&&!stage.querySelector('dialog[open]')){const nodes=[...stage.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex="0"]')].filter(usable);const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&(document.activeElement===first||document.activeElement===stage)){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}
   });
   settings?.addEventListener('invalid',e=>{
     if(!visible(e.target))showSettings();

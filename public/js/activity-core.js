@@ -43,6 +43,12 @@ export function updateScore(config,scores,index,value){
  if(value<0&&!config.allowNegative)throw new ToolError('negativeScore');
  const next=[...scores];next[index]=value;return next;
 }
+export function timerStatusKey(config, state) {
+  if (state.status === 'paused') {
+    return state.remaining === config.phases[state.index].seconds * 1000 ? 'timerStageReady' : 'timerPausedShort';
+  }
+  return {idle:'timerReady', running:'timerRunning', finished:'timerDoneShort'}[state.status];
+}
 export function initialTimer(config){return {status:'idle',index:0,cycle:0,remaining:config.phases[0].seconds*1000,deadline:null};}
 function nextPhase(config,state,now,carry=true){
  let index=state.index+1,cycle=state.cycle;

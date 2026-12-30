@@ -9,14 +9,14 @@ const aliases={
  certificates:'證書 獎狀 certificate award 証書 賞状 상장',
  qr:'qrcode 二維碼 QR コード 큐알',
 };
-export function catalogMatches(tool,language,query,category='all'){
- if(category!=='all'&&tool.category!==category)return false;
+export function catalogMatches(tool,language,query,category='all',pinned=[]){
+ if(category==='favorites'?!pinned.includes(tool.id):category!=='all'&&tool.category!==category)return false;
  const text=[tool.id,toolText(tool.id,language),toolText(tool.id+'Intro',language),aliases[tool.id]||''].join(' ').normalize('NFKC').toLocaleLowerCase();
  return query.normalize('NFKC').trim().toLocaleLowerCase().split(/\s+/).every(word=>text.includes(word));
 }
 export function catalogFilter(hash){
  const params=new URLSearchParams(hash.replace(/^#(?:tools\??)?/,''));
- return {query:(params.get('q')||'').slice(0,100),category:CATEGORIES.includes(params.get('category'))?params.get('category'):'all'};
+ return {query:(params.get('q')||'').slice(0,100),category:[...CATEGORIES,'favorites'].includes(params.get('category'))?params.get('category'):'all'};
 }
 export {TOOL_CATALOG};
 

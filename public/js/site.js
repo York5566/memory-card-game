@@ -1,16 +1,29 @@
 import { t } from './i18n.js';
+import {initFormFeedback} from './form-feedback.js';
+initFormFeedback();
+import {initToolNavigation} from './tool-navigation.js';
+import {initToolHelp} from './tool-help.js';
+initToolNavigation();
+initToolHelp();
 import { initFocusUI } from './focus-ui.js';
 if(document.readyState==='complete')initFocusUI();else document.addEventListener('DOMContentLoaded',initFocusUI,{once:true});
 import config from './site-config.js';
 import { initTutorial } from './tutorial.js';
 initTutorial();
 export function navigateLanguage(href, language) {
-  if (document.body.dataset.page === 'display') { const next=new URL(href,window.location.href);next.hash=location.hash;href=next.href; }
-  const eventID=new URL(window.location.href).searchParams.get('event');
-  if(eventID&&/^[a-zA-Z0-9-]{8,80}$/.test(eventID)){const next=new URL(href,window.location.href);next.searchParams.set('event',eventID);next.searchParams.set('resume','1');href=next.href;}
-  if (/^#pk=[a-f0-9]{48}$/.test(window.location.hash)) { const next = new URL(href, location.href); next.hash = location.hash; href = next.href; }
-  if (window.memoryGameLanguage) window.memoryGameLanguage.navigate(href, language);
-  else window.location.assign(href);
+  const current = new URL(window.location.href);
+  const destination = new URL(href, current);
+  const eventID = current.searchParams.get('event');
+  if (eventID && /^[a-zA-Z0-9-]{8,80}$/.test(eventID)) {
+    destination.searchParams.set('event', eventID);
+    destination.searchParams.set('resume', '1');
+  }
+  const guideSection = /^#(?:tool-instructions|six-setup|(?:suite|tool|activity|play|mini)-guide)$/.test(current.hash);
+  if (document.body.dataset.page === 'home' || document.body.dataset.page === 'display' || guideSection || /^#pk=[a-f0-9]{48}$/.test(current.hash)) {
+    destination.hash = current.hash;
+  }
+  if (window.memoryGameLanguage) window.memoryGameLanguage.navigate(destination.href, language);
+  else window.location.assign(destination.href);
 }
 document.querySelectorAll('[data-language-link]').forEach(link => link.addEventListener('click', event => {
   const language = link.lang;

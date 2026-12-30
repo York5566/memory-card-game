@@ -25,6 +25,7 @@ export function qr(){
    if(!contents.every(Boolean)||v.mode==='wifi'&&!v.ssid.trim())throw new SuiteError();
    const next=[];
    for(const content of contents){
+    if(contents.length>1)s.progress(next.length+1,contents.length);
     let symbol;try{symbol=QRCode.create(content,{errorCorrectionLevel:v.level});}catch{throw new SuiteError('qrLong');}
     if(symbol.modules.size+v.margin*2>v.width/2)throw new SuiteError('qrLong');
     const code=document.createElement('canvas');try{await QRCode.toCanvas(code,content,{width:v.width,margin:v.margin,errorCorrectionLevel:v.level,color:{dark:v.ink,light:v.background}});}catch{throw new SuiteError('qrLong');}
@@ -36,7 +37,7 @@ export function qr(){
    downloads();s.note(T('workQRDone',canvases.length));
    s.root.dispatchEvent(new Event('workflow-show-preview'));
   },true);
-  zip=s.action('suiteZIP',async()=>{if(changed||!canvases.length)throw new SuiteError('workQRChanged');await downloadZip(canvases.map((c,i)=>({name:'qr-'+(i+1)+'.png',blob:()=>canvasBlob(c)})),'qr-codes.zip');});
+  zip=s.action('suiteZIP',async()=>{if(changed||!canvases.length)throw new SuiteError('workQRChanged');await downloadZip(canvases.map((c,i)=>({name:'qr-'+(i+1)+'.png',blob:()=>canvasBlob(c)})),'qr-codes.zip',s.progress);});
   downloads();s.stage.append(el('p','workflow-empty',T('workQREmpty')));s.note('');
  });return s;
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {entries,moveGroupMember,group} from '../public/js/tools-core.js';
+import {entries,moveGroupMember,group,groupPlan} from '../public/js/tools-core.js';
 import {defaultSuite,placeSeat,arrangeSeats,seatingValid} from '../public/js/suite-core.js';
 const items=()=>entries('A\nB\nC\nD').items;
 const seat=patch=>({...defaultSuite('seating'),seats:[0,1,2,3,4,5,null,null,null,null,null,null],...patch});
@@ -53,3 +53,16 @@ test('manual seat assignment validates all indexes and does not mutate after err
  assert.equal(JSON.stringify(v),before);
 });
 
+test('the group preview matches the generated team sizes for both modes', () => {
+  const roster = entries(Array.from({length: 23}, (_, i) => 'P' + i).join('\n')).items;
+  for (const [mode, value] of [['count', 1], ['count', 4], ['size', 5], ['size', 1]]) {
+    const plan = groupPlan(roster.length, mode, value);
+    const sizes = group(roster, {mode, value}).map(team => team.length);
+    assert.equal(sizes.length, plan.count);
+    assert.equal(Math.min(...sizes), plan.smallest);
+    assert.equal(Math.max(...sizes), plan.largest);
+  }
+  assert.throws(() => groupPlan(1, 'count', 2), code('twoPeople'));
+  assert.throws(() => groupPlan(3, 'count', 4), code('groupCount'));
+  assert.throws(() => groupPlan(51, 'size', 1), code('groupCount'));
+});

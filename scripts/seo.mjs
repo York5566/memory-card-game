@@ -6,7 +6,7 @@ export const escapeHTML = value => String(value).replaceAll('&', '&amp;').replac
 // A visible, text-free game illustration for search; social cards retain their page titles.
 export const SEARCH_PREVIEW = { path: 'assets/previews/memory-card-game.png', width: 1200, height: 900, caption: '六張翻牌卡牌，隨行杯、相機與運動鞋各成一對' };
 export function previewFor(page, config = {}) {
-  const kind = (page === 'home' || page === 'guide') && config.toolsPortal ? 'portal' : ['picker','groups','scoreboard','timer','workspace','bingo','tournament','quiz',...SUITE_KINDS,...MINI_KINDS,'materials'].includes(page) ? page : null;
+  const kind = page==='sixTeam' ? 'tournament' : (page === 'home' || page === 'guide') && config.toolsPortal ? 'portal' : ['picker','groups','scoreboard','timer','workspace','bingo','tournament','quiz',...SUITE_KINDS,...MINI_KINDS,'materials'].includes(page) ? page : null;
   return kind ? { path: `assets/previews/tools-${kind}.png`, width: 1200, height: 900, caption: toolText(kind === 'portal' ? 'homeMetaTitle' : kind, 'zh-Hant') } : SEARCH_PREVIEW;
 }
 export function siteAddress(config) {
@@ -41,9 +41,9 @@ export function pageMetadata({ page, route, title, description }, config, { base
   if (canonical) {
     const home = domain + localizedBase;
     const assetBase = domain + base;
-    const image = `${assetBase}assets/social/${language === 'zh-Hant' ? '' : language + '/'}${['privacy','guide'].includes(page) ? 'home' : page}.png`;
+    const image = `${assetBase}assets/social/${language === 'zh-Hant' ? '' : language + '/'}${page==='sixTeam'?'tournament':['privacy','guide'].includes(page) ? 'home' : page}.png`;
     const searchImage = assetBase + preview.path;
-    const imageAlt = ['privacy','guide'].includes(page) && config.toolsPortal ? `${name}: ${toolText('homeMetaTitle',language)}` : ['picker','groups','scoreboard','timer','workspace','bingo','tournament','quiz',...SUITE_KINDS,...MINI_KINDS,'materials'].includes(page) || page === 'home' && config.toolsPortal ? `${name}: ${page === 'home' ? toolText('homeMetaTitle',language) : title}` : `${name}: ${tr(page === 'help' ? '圖片上傳與構圖設定教學' : '上傳照片，自訂記憶配對卡牌')} · ${tr('可替換圖案、卡背、背景與 LOGO')}`;
+    const imageAlt = page==='sixTeam'?toolText('tournament',language):['privacy','guide'].includes(page) && config.toolsPortal ? `${name}: ${toolText('homeMetaTitle',language)}` : ['picker','groups','scoreboard','timer','workspace','bingo','tournament','quiz',...SUITE_KINDS,...MINI_KINDS,'materials'].includes(page) || page === 'home' && config.toolsPortal ? `${name}: ${page === 'home' ? toolText('homeMetaTitle',language) : title}` : `${name}: ${tr(page === 'help' ? '圖片上傳與構圖設定教學' : '上傳照片，自訂記憶配對卡牌')} · ${tr('可替換圖案、卡背、背景與 LOGO')}`;
     tags.push(`<link rel="canonical" href="${escapeHTML(canonical)}">`, `<meta property="og:url" content="${escapeHTML(canonical)}">`);
     for (const [id, info] of Object.entries(LOCALES)) {
       tags.push(`<link rel="alternate" hreflang="${id}" href="${escapeHTML(domain + localeBase(base, id) + (route ? route + '/' : ''))}">`);

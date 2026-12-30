@@ -22,13 +22,28 @@ test('正式自訂網域、舊網址、子目錄與本機預覽的完整建置',
       assert.match(html, /rel="canonical" href="https:\/\/wwwne1198\.party\/"/);
       assert.ok(!html.includes('york5566.github.io')); assert.ok(!html.includes('/memory-card-game/'));
       assert.match(await read('memory-card-game/games/memory/index.html'), /content="0; url=https:\/\/wwwne1198\.party\/games\/memory\/"/);
-      const sitemap = await read('sitemap.xml'); assert.equal((sitemap.match(/<loc>/g) || []).length, 112);
+      const sitemap = await read('sitemap.xml'); assert.equal((sitemap.match(/<loc>/g) || []).length, 116);
       assert.ok(!sitemap.includes('/memory-card-game/')); assert.ok(!sitemap.includes('404'));
+    });
+    await t.test('正式站拒絕發布商編號和首頁不一致的 ads.txt', async () => {
+      const path = join(directory,'dist/ads.txt'), original = await read('ads.txt');
+      try {
+        await writeFile(path, original.replace(/pub-\d{16}/,'pub-0000000000000000'));
+        const result = run('scripts/check.mjs');
+        assert.notEqual(result.status,0);
+        assert.match(result.stderr,/ads\.txt/);
+      } finally { await writeFile(path,original); }
     });
     await t.test('活動工作區與三工具有四語 SEO，展示頁不索引或載入分析',async()=>{
       const sitemap=await read('sitemap.xml');
       for(const prefix of ['','en/','ja/','ko/']){
         for(const kind of ['workspace','bingo','tournament','quiz','seating','dice','qr','badges','image','whiteboard','certificates']){const html=await read(prefix+'tools/'+kind+'/index.html');assert.ok(html.includes('rel="canonical" href="https://wwwne1198.party/'+prefix+'tools/'+kind+'/"'));assert.ok(html.includes('application/ld+json'));assert.ok(html.includes('UtilitiesApplication'));assert.equal((html.match(/hreflang=/g)||[]).length,9);if(prefix==='en/'||prefix==='ko/')assert.ok(!/[\u3400-\u9fff]/.test(html.match(/<meta name="description" content="([^"]+)"/)[1]));}
+        const guideUrl = prefix + 'guide/six-team-tournament/';
+        const article = await read(guideUrl + 'index.html');
+        assert.ok(sitemap.includes('<loc>https://wwwne1198.party/' + guideUrl + '</loc>'));
+        assert.ok(article.includes('rel="canonical" href="https://wwwne1198.party/' + guideUrl + '"'));
+        assert.equal((article.match(/hreflang=/g) || []).length, 9);
+        assert.ok((await read(prefix + 'index.html')).includes('href="/' + guideUrl + '"'));
         const display=await read(prefix+'display/index.html');assert.ok(display.includes('noindex, follow'));assert.ok(!display.includes('rel="canonical"'));assert.ok(!display.includes('data-site-analytics'));assert.ok(!sitemap.includes('/display/'));
       }
     });
@@ -58,6 +73,21 @@ test('正式自訂網域、舊網址、子目錄與本機預覽的完整建置',
       await writeFile(join(directory, 'dist/index.html'), original.replace('href="/style.css"', 'href="/memory-card-game/style.css"'));
       assert.notEqual(run('scripts/check.mjs').status, 0);
       await writeFile(join(directory, 'dist/index.html'), original);
+    });
+    await t.test('每種語言的指南都連到 23 個工具的實際操作說明', async () => {
+      for (const prefix of ['', 'en/', 'ja/', 'ko/']) {
+        const guide = await read(prefix + 'guide/index.html');
+        const index = guide.match(/<section class="guide-index"[^>]*>([\s\S]*?)<\/section>/)[1];
+        const links = Array.from(index.matchAll(/<a href="([^"]+)"/g), match => match[1]);
+        assert.equal(new Set(links).size, 23);
+        for (const href of links) {
+          assert.ok(href.startsWith('/' + prefix), href);
+          const [path, fragment] = href.slice(1).split('#');
+          const target = await read(path + 'index.html');
+          if (fragment) assert.ok(target.includes('id="' + fragment + '"'), href);
+          else assert.equal(path, prefix + 'help/');
+        }
+      }
     });
     await t.test('全站導覽以工具網站為主，翻牌教學保留在翻牌頁',async()=>{
       for(const prefix of ['','en/','ja/','ko/']){
@@ -163,7 +193,7 @@ test('正式自訂網域、舊網址、子目錄與本機預覽的完整建置',
         assert.equal(graph[2].height, 900);
       }
       const sitemap = await read('sitemap.xml');
-      assert.equal((sitemap.match(/<image:loc>/g) || []).length, 108);
+      assert.equal((sitemap.match(/<image:loc>/g) || []).length, 112);
       assert.ok(sitemap.includes(`<image:loc>${imageURL}</image:loc>`));
     });
     await t.test('損毀 ICO、移除可見縮圖或圖片 sitemap 都會被發布檢查攔截', async () => {

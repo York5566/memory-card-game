@@ -1,8 +1,9 @@
 import { toolBridge } from './tool-bridge.js';
+import {copyText} from './copy-text.js';
 import { audienceView } from './presentation-core.js';
 let bridge=null;
 import { saveHandoff, takeHandoff, activityURL } from './activity-handoff.js';
-import { MAX_FILE_BYTES, entries, draw, group, teamCount, defaults, validateConfig, csv, importList, moveGroupMember, ToolError } from './tools-core.js';
+import { MAX_FILE_BYTES, entries, draw, group, groupPlan, teamCount, defaults, validateConfig, csv, importList, moveGroupMember, ToolError } from './tools-core.js';
 import { toolText } from './tools-text.js';
 
 const host = document.querySelector('[data-tool]');
@@ -10,8 +11,7 @@ const kind = host.dataset.tool, lang = document.documentElement.lang;
 const T = (key, ...values) => toolText(key, lang, ...values);
 const $ = id => document.getElementById('tool-' + id);
 const form = $('form'), fields = $('fields'), stage = $('stage'), results = $('results');
-const remainingButton=buttonPlaceholder();
-function buttonPlaceholder(){const b=document.createElement('button');b.type='button';b.id='tool-draw-remaining';b.className='button primary';b.hidden=true;b.addEventListener('click',()=>run({remainingOnly:true}));$('run').after(b);const hint=document.createElement('p');hint.id='tool-pool-hint';hint.className='tool-note tool-pool-hint';hint.setAttribute('role','status');$('run').parentElement.before(hint);return b;}
+const remainingButton = $('draw-remaining');
 const storageKey = `activity-tools-${kind}-v1`;
 let config = defaults(kind), rounds = [], teams = [], removed = new Set(), undoStack = [], busy = false, angle = 0, pending = null, frame = 0;
 let audio, navigationConfirmed = false;
@@ -19,7 +19,11 @@ const palettes = { forest:['#47715d','#dcead6','#edc68d','#bad8c5','#f3dfc0','#9
 const el = (tag, className, text) => { const node=document.createElement(tag); if(className) node.className=className; if(text!==undefined) node.textContent=text; return node; };
 const button = (label, fn, className='button small') => { const b=el('button',className,label); b.type='button'; b.addEventListener('click',fn); return b; };
 function feedback(message,error=false){const ids=['feedback','settings-feedback'],announce=form.contains(document.activeElement)?'settings-feedback':'feedback';for(const id of ids){const n=$(id);if(n){n.setAttribute('aria-live',id===announce?'polite':'off');n.textContent=message;n.classList.toggle('is-error',error);}}}
-function fail(error) { feedback(T(error instanceof ToolError ? error.code : 'invalid'),true); }
+function errorMessage(error) {
+  const message = T(error instanceof ToolError ? error.code : 'invalid');
+  return kind === 'picker' && error.line ? T('pickerListError', error.line, message) : message;
+}
+function fail(error) { feedback(errorMessage(error), true); }
 function getEntries() { return entries(config.names,{weighted:kind==='picker' && config.weighted,dedupe:config.dedupe}); }
 function pool() { return getEntries().items.filter(item=>!removed.has(item.id)); }
 function titleOfTeam(index) { return config.teamNames.split(/\r?\n/)[index]?.trim().slice(0,80) || T('team',index+1); }
@@ -50,7 +54,7 @@ function commit() {
     next=validateConfig(raw,kind);
   }catch(error){fail(error);return false;}
   if(structural(next)!==structural(config)) {
-    if(hasResults()&&!window.confirm(T(kind==='groups'?'uxGroupReset':'changeWarning'))){writeForm();return false;}
+    if(hasResults()&&!window.confirm(T(kind==='groups'?'uxGroupReset':'changeWarning'))){writeForm();if(kind==='groups')updateGroupPreview();else updatePickerPreview();return false;}
     clearResults();
   }
   feedback('');config=next;save();render();return true;
@@ -59,7 +63,7 @@ function applyStyle(key){
   try{const raw={...config},field=form.elements.namedItem(key);raw[key]=key==='textSize'?Number(field.value):field.value;config=validateConfig(raw,kind);save();render();}
   catch(error){fail(error);}
 }
-function snapshot() { undoStack.push({rounds:structuredClone(rounds),teams:structuredClone(teams),removed:[...removed],fixed:{...config.fixed}}); if(undoStack.length>100) undoStack.shift(); }
+function snapshot() { undoStack.push({teams:structuredClone(teams),fixed:{...config.fixed}}); if(undoStack.length>100) undoStack.shift(); }
 function setupAudio() { if(!config.sound) return; try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume().catch(()=>{}); } catch { /* Sound is optional. */ } }
 function chime() {
   if(!config.sound || !audio || audio.state!=='running') return;
@@ -127,13 +131,19 @@ function chooseMove(item,from){
  dialog.showModal();target.focus();
 }
 function renderResults() {
-  results.replaceChildren(); $('empty').hidden=hasResults(); if($('group-art')) $('group-art').hidden=teams.length>0;
+  results.replaceChildren(); $('empty').hidden=hasResults();
+  if (kind === 'picker') results.setAttribute('aria-label', T('results'));
   if(kind==='picker' && rounds.length) {
-    results.append(el('h2','tool-result-heading',T('results')));
+    const heading = T('pickerRoundWinners', rounds.length);
+    results.setAttribute('aria-label', heading + ' · ' + rounds.at(-1).map(item=>item.name).join(', '));
+    results.append(el('h2','tool-result-heading',heading));
     const list=el('ol','tool-winners'); rounds.at(-1).forEach(item=>list.append(el('li','',item.name))); results.append(list);
-    $('history').hidden=false; const history=$('history-list'); history.replaceChildren();
+    const history=$('history-list'); history.replaceChildren();
     rounds.forEach((round,i)=>{const row=el('li'); row.append(el('strong','',T('round',i+1)),el('span','',round.map(item=>item.name).join(' / ')));history.append(row);});
-  } else if(kind==='picker') $('history').hidden=true;
+  } else if(kind==='picker') {
+    $('history').open = false;
+    $('history-list').replaceChildren();
+  }
   if(kind==='groups' && teams.length) {
     const grid=el('div','tool-team-grid');
     teams.forEach((team,index)=>{
@@ -146,68 +156,197 @@ function renderResults() {
       const pin=button(T(pinned?'unpin':'pin'),()=>{snapshot(); for(const item of team) {if(pinned)delete config.fixed[item.id];else config.fixed[item.id]=index;}save();render();});pin.disabled=!team.length;pin.setAttribute('aria-pressed',String(pinned));card.append(pin);grid.append(card);
     });results.append(grid);
   }
-  $('result-actions').hidden=!hasResults(); $('undo').disabled=undoStack.length===0 || busy; $('reset').disabled=!hasResults() || busy;
+  if (kind === 'groups') stage.dataset.grouped = String(teams.length > 0);
+  $('result-actions').hidden=!hasResults(); $('undo').disabled=busy || (kind==='picker' ? rounds.length===0 : undoStack.length===0); $('reset').disabled=!hasResults() || busy;
   $('run').textContent=T(kind==='picker'?(rounds.length?'drawAgain':'draw'):(teams.length?'reshuffle':'makeGroups'));
   if(kind==='picker'){
-    const total=getEntries().items.length,remaining=pool().length,short=total>0&&!config.replacement&&remaining<config.count;
-    $('run').disabled=busy||short;
-    stage.dataset.drawComplete=String(total>0&&!config.replacement&&remaining===0);
-    if(short&&remaining===0)$('run').textContent=T('uxDrawComplete');
-    remainingButton.hidden=!short||remaining===0;remainingButton.disabled=busy;remainingButton.textContent=T('uxDrawRemaining',remaining);
-    $('pool-hint').textContent=short?T(remaining?'uxDrawShort':'uxDrawDone',remaining,config.count):'';
+    const total = getEntries().items.length;
+    const remaining = total - removed.size;
+    const state = pickerAction(total, remaining, config, rounds.length);
+    $('empty').hidden = total > 0;
+    $('run').hidden = state.partial || busy;
+    $('run').disabled = state.partial || state.complete || busy;
+    $('run').textContent = state.label;
+    stage.dataset.drawComplete = String(state.complete);
+    remainingButton.hidden = !state.partial || busy;
+    remainingButton.disabled = !state.partial || busy;
+    remainingButton.textContent = state.label;
+    $('pool-hint').textContent = state.complete ? T('uxDrawDone') : state.partial ? T('uxDrawShort', remaining, config.count) : '';
+    updatePickerPreview();
   }
-
+}
+function pickerAction(total, remaining, settings, roundNumber) {
+  const limited = total > 0 && !settings.replacement;
+  const partial = limited && remaining > 0 && remaining < settings.count;
+  const complete = limited && remaining === 0;
+  const label = complete ? T('uxDrawComplete') : partial ? T('uxDrawRemaining', remaining) : T(roundNumber ? 'drawAgain' : 'draw');
+  return {partial, complete, label};
+}
+function updatePickerPreview() {
+  const draft = readForm();
+  const start = $('go-stage');
+  const names = form.elements.names;
+  const count = $('count');
+  $('duplicates-hint').hidden = draft.dedupe;
+  $('repeat-hint').textContent = T(draft.replacement ? 'pickerRepeatHint' : 'noRepeatHint');
+  try {
+    const parsed = entries(draft.names, draft);
+    const total = parsed.items.length;
+    const samePool = structural(draft) === structural(config);
+    const state = form.elements.count.validity.valid ? pickerAction(total, samePool ? total - removed.size : total, draft, samePool ? rounds.length : 0) : {label:T('draw'),complete:false};
+    count.textContent = T('namesCount', total) + (parsed.duplicates ? ' ' + T('skipped', parsed.duplicates) : '');
+    names.removeAttribute('aria-invalid');
+    start.textContent = state.label;
+    start.disabled = state.complete;
+  } catch (error) {
+    count.textContent = errorMessage(error);
+    names.setAttribute('aria-invalid', 'true');
+    start.disabled = false;
+    start.textContent = T('draw');
+  }
+}
+function updateGroupPreview() {
+  const inputs = form.elements;
+  const countLabel = $('count');
+  const preview = $('group-plan');
+  const sizeMode = inputs.mode.value === 'size';
+  inputs.groupNumber.closest('label').querySelector('span').textContent = T(sizeMode ? 'groupTargetSize' : 'groupTargetCount');
+  preview.textContent = '';
+  let parsed;
+  try {
+    parsed = entries(inputs.names.value, { dedupe: inputs.dedupe.checked });
+  } catch (error) {
+    countLabel.textContent = T(error.code);
+    return;
+  }
+  const total = parsed.items.length;
+  countLabel.textContent = T('namesCount', total) + (parsed.duplicates ? ' ' + T('skipped', parsed.duplicates) : '');
+  if (!total) return;
+  try {
+    const value = inputs.groupNumber.valueAsNumber;
+    const plan = groupPlan(total, inputs.mode.value, value);
+    // The existing editor releases pins when the roster or grouping rules change.
+    const keepsPins = Object.keys(config.fixed).length > 0 && config.names === inputs.names.value &&
+      config.mode === inputs.mode.value && config.value === value && config.dedupe === inputs.dedupe.checked;
+    const size = plan.smallest === plan.largest ? plan.smallest : `${plan.smallest}–${plan.largest}`;
+    preview.textContent = keepsPins ? T('groupPlanPinned', plan.count) : T('groupPlanSize', plan.count, size);
+  } catch (error) {
+    preview.textContent = T(error.code);
+  }
 }
 function render() {
   stage.dataset.theme=config.theme; stage.style.setProperty('--result-size',config.textSize+'px');
   $('stage-title').textContent=config.title.trim() || T(kind); $('font-value').value=config.textSize;
-  let items=[];
-  try { const parsed=getEntries();items=parsed.items; $('count').textContent=T('namesCount',items.length)+(parsed.duplicates?' '+T('skipped',parsed.duplicates):''); }
-  catch(error){$('count').textContent=T(error.code || 'invalid');}
+  const items = getEntries().items;
   renderAssignments(items);renderResults();
   if(kind==='picker') { const remaining=items.filter(item=>!removed.has(item.id)); $('summary').textContent=T('available',remaining.length)+' · '+T('rulesSummary',config.count,T(config.replacement?'repeatsOn':'repeatsOff')); drawWheel(remaining); }
-  else { form.elements.groupNumber.closest('label').querySelector('span').textContent=T(config.mode==='size'?'bySize':'byCount'); let count;try{count=teamCount(items.length,config.mode,config.value);}catch{count=0;} $('summary').textContent=T('people',items.length)+(count>0?' · '+T('teamCountLabel',count):''); }
+  else {
+    updateGroupPreview();
+    $('summary').textContent = teams.length ? T('finished', teams.length) : '';
+    $('go-stage').textContent = T(teams.length ? 'reshuffle' : 'makeGroups');
+  }
 }
 function finishDraw() {
   if(!pending)return;cancelAnimationFrame(frame);const {winners,items,target}=pending;pending=null;angle=target;drawWheel(items);
-  snapshot();rounds.push(winners);if(!config.replacement)winners.forEach(item=>removed.add(item.id));
+  rounds.push(winners);if(!config.replacement)winners.forEach(item=>removed.add(item.id));
   busy=false;fields.disabled=false;$('skip').hidden=true;$('run').hidden=false;
   // Preserve the final spin frame until the next interaction; the pointer matches winner 1.
   renderResults();$('summary').textContent=T('available',pool().length)+' · '+T('rulesSummary',config.count,T(config.replacement?'repeatsOn':'repeatsOff'));
-  feedback(T('winnerMessage',winners.map(item=>item.name).join(' / ')));chime();results.focus({preventScroll:true});
+  feedback('');
+  chime();results.focus({preventScroll:true});
 }
 function run({remainingOnly=false}={}) {
   if(busy)return false;
-  if(!form.elements.names.value.trim()){stage.dispatchEvent(new Event('focus-request-settings'));form.elements.names.focus();feedback(T('uxNamesRequired'),true);return false;}
-  if(!form.reportValidity() || !commit())return false;
+  if(!form.elements.names.value.trim()){stage.dispatchEvent(new Event('focus-request-settings'));form.elements.names.focus();feedback(T(kind==='groups'?'twoPeople':'uxNamesRequired'),true);return false;}
+  if(!form.reportValidity())return false;
+  if(!commit()) {
+    if (kind==='picker' && form.elements.names.getAttribute('aria-invalid')==='true') {
+      stage.dispatchEvent(new Event('focus-request-settings'));
+      form.elements.names.focus();
+    }
+    return false;
+  }
   try {
     setupAudio();
-    if(kind==='groups') {const next=group(getEntries().items,{mode:config.mode,value:config.value,fixed:config.fixed});snapshot();teams=next;render();feedback(T('finished',teams.length));chime();results.focus({preventScroll:true});return true;}
-    const items=pool(), winners=draw(items,remainingOnly?Math.min(items.length,config.count):config.count,config.replacement), first=winners[0];
+    if(kind==='groups') {const next=group(getEntries().items,{mode:config.mode,value:config.value,fixed:config.fixed});snapshot();teams=next;render();feedback('');chime();results.focus({preventScroll:true});return true;}
+    const items=pool(), winners=draw(items,remainingOnly && !config.replacement ? Math.min(items.length,config.count) : config.count,config.replacement), first=winners[0];
     const total=items.reduce((sum,item)=>sum+item.weight,0);let before=0;for(const item of items){if(item.id===first.id)break;before+=item.weight;}
     const tau=Math.PI*2, desired=(tau-(before+first.weight/2)/total*tau)%tau;
     const start=angle, target=start+(tau-(start%tau)+desired)%tau+tau*5;
+    results.replaceChildren();
+    results.setAttribute('aria-label', T('results'));
+    $('empty').hidden=true;
+    $('pool-hint').textContent='';
     pending={items,winners,target};busy=true;fields.disabled=true;remainingButton.hidden=true;remainingButton.disabled=true;$('run').hidden=true;$('skip').hidden=false;$('undo').disabled=true;$('reset').disabled=true;$('result-actions').hidden=true;feedback(T('pickerDrawing'));
     const duration=window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:config.duration*1000;
     if(!duration){finishDraw();return true;}const started=performance.now();
     const animate=now=>{const p=Math.min(1,(now-started)/duration);angle=start+(target-start)*(1-Math.pow(1-p,4));drawWheel(items);if(p<1)frame=requestAnimationFrame(animate);else finishDraw();};frame=requestAnimationFrame(animate);return true;
-  }catch(error){fail(error);return false;}
+  } catch (error) {
+    if (kind === 'groups') {
+      const field = {twoPeople: form.elements.names, groupCount: form.elements.groupNumber}[error.code];
+      if (field) {
+        if (!field.getClientRects().length) stage.dispatchEvent(new Event('focus-request-settings'));
+        field.focus();
+      }
+    }
+    fail(error);
+    return false;
+  }
 }
 function download(text,filename,type) {const url=URL.createObjectURL(new Blob([text],{type})),link=el('a');link.href=url;link.download=filename;link.hidden=true;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);feedback(T('saved'));}
 function resultRows() {
-  if(kind==='picker')return [[T('round',''),T('names')],...rounds.flatMap((round,index)=>round.map(item=>[index+1,item.name]))];
+  if(kind==='picker')return [[T('pickerRoundColumn'),T('names')],...rounds.flatMap((round,index)=>round.map(item=>[index+1,item.name]))];
   return [[T('team',''),T('participants')],...teams.flatMap((team,index)=>team.map(item=>[titleOfTeam(index),item.name]))];
 }
 function replaceConfig(next) {config=next;clearResults();writeForm();save();render();feedback(T('loaded'));}
-form.addEventListener('submit',event=>{event.preventDefault();run();});
-form.addEventListener('change',event=>{if(event.target.closest('#tool-assignments')||['title','textSize','theme','teamNames'].includes(event.target.name))return;commit();});
+function runFromSettings(){
+  if (!run({remainingOnly:kind==='picker'})) return;
+  if (form.closest('dialog') || matchMedia('(max-width:700px)').matches) {
+    stage.dispatchEvent(new Event('focus-settings-applied'));
+  } else {
+    stage.scrollIntoView({behavior:'instant', block:'start'});
+    stage.focus({preventScroll:true});
+  }
+}
+form.addEventListener('submit',event=>{event.preventDefault();runFromSettings();});
+form.addEventListener('change', event => {
+  if ([...form.querySelectorAll('input,select,textarea')].some(n=>n.willValidate&&!n.validity.valid)) return;
+  if (event.target.closest('#tool-assignments') || ['title','textSize','theme','teamNames'].includes(event.target.name)) return;
+  // Keep live roster errors beside the input so blur cannot move the start button during a click.
+  if (kind === 'picker' && form.elements.names.getAttribute('aria-invalid') === 'true') return;
+  commit();
+});
 form.addEventListener('invalid',e=>{let d=e.target.closest('details');while(d){d.open=true;d=d.parentElement?.closest('details');}feedback(T('invalid'),true);},true);
 form.addEventListener('input',event=>{if(['title','textSize','theme','teamNames'].includes(event.target.name))applyStyle(event.target.name);});
-$('go-stage').textContent=T(kind==='picker'?'draw':'makeGroups');
-$('go-stage').addEventListener('click',()=>{if(!run())return;stage.scrollIntoView({behavior:'instant',block:'start'});stage.focus({preventScroll:true});});
+if (kind === 'groups') {
+  form.addEventListener('input', ({target}) => {
+    if (['names', 'groupNumber', 'mode', 'dedupe'].includes(target.name)) updateGroupPreview();
+  });
+} else {
+  form.addEventListener('input', ({target}) => {
+    if (['names', 'count', 'dedupe', 'weighted', 'replacement'].includes(target.name)) updatePickerPreview();
+  });
+  remainingButton.addEventListener('click', () => run({remainingOnly:true}));
+}
+$('go-stage').addEventListener('click',runFromSettings);
 const enter=button(T('uxEnterNames'),()=>{stage.dispatchEvent(new Event('focus-request-settings'));form.elements.names.focus();});const example=button(T('sample'),()=>$('sample').click());const starter=el('div','tool-row');starter.append(enter,example);$('empty').append(starter);
 $('run').addEventListener('click',run);$('skip').addEventListener('click',finishDraw);
-$('undo').addEventListener('click',()=>{if(busy || !undoStack.length)return;const previous=undoStack.pop();rounds=previous.rounds;teams=previous.teams;removed=new Set(previous.removed);config.fixed=previous.fixed;save();render();feedback(T('undoDone'));});
+$('undo').addEventListener('click', () => {
+  if (busy) return;
+  if (kind === 'picker') {
+    if (!rounds.length) return;
+    const last = rounds.pop();
+    if (!config.replacement) last.forEach(item => removed.delete(item.id));
+  } else {
+    if (!undoStack.length) return;
+    const previous = undoStack.pop();
+    teams = previous.teams;
+    config.fixed = previous.fixed;
+  }
+  save();
+  render();
+  feedback(T('undoDone'));
+});
 $('reset').addEventListener('click',()=>{if(busy || !window.confirm(T('resetWarning')))return;clearResults();render();feedback('');});
 $('unpin')?.addEventListener('click',()=>{snapshot();config.fixed={};save();render();});
 $('sample').addEventListener('click',()=>{
@@ -229,7 +368,15 @@ $('file').addEventListener('change',async()=>{
 $('export-config').addEventListener('click',()=>{try{if(!commit())return;const checked=validateConfig(config,kind);download(JSON.stringify(checked,null,2),`${kind}-settings.json`,'application/json');}catch(error){fail(error);}});
 $('clear').addEventListener('click',()=>{if(!window.confirm(T('clearWarning')))return;form.elements.remember.checked=false;replaceConfig(defaults(kind));feedback(T('cleared'));});
 $('csv').addEventListener('click',()=>{if(hasResults())download(csv(resultRows()),`${kind}-results.csv`,'text/csv;charset=utf-8');});
-$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(resultRows().map(row=>row.join('\t')).join('\n'));feedback(T('copied'));}catch{feedback(T('copyError'),true);}});
+async function copyResult(text) {
+  feedback('');
+  if (await copyText(text,kind+'-results.txt')) feedback(T('copied'));
+}
+$('copy').addEventListener('click', () => copyResult(resultRows().map(row => row.join('\t')).join('\n')));
+$('copy-round')?.addEventListener('click', () => {
+  const last = rounds.at(-1);
+  if (last) copyResult(last.map(item => item.name).join('\n'));
+});
 $('transfer-list').addEventListener('click',()=>{
  if(busy||!form.reportValidity()||!commit())return;
  try{const items=getEntries().items;if(!items.length)throw new ToolError('empty');
